@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣小吃探索 Taiwanese Street Food Explorer</title>
+<meta name="description" content="用文字、照片或兩者一起搜尋台灣小吃，附食譜與營養估算。以 Chinese-CLIP 在瀏覽器中進行多模態檢索。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏮</text></svg>">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="hero">
+  <h1>🏮 台灣小吃探索 🍜</h1>
+  <p class="sub">用文字、照片或兩者一起，找到你想吃的台灣料理</p>
+  <form id="hero-form" class="hero-search" role="search">
+    <input id="hero-q" type="search" placeholder="想吃什麼？例：冬天想喝熱湯，有薑和鴨肉" aria-label="搜尋料理">
+    <button type="submit" class="primary">搜尋</button>
+  </form>
+  <p class="hero-hint">也可以 <button type="button" class="link" id="hero-photo">📷 用照片搜尋</button></p>
+  <div class="hero-meta">
+    <div class="stats">
+      <span><b id="stat-recipes">–</b> 道料理</span>
+      <span><b id="stat-cats">6</b> 大分類</span>
+    </div>
+    <div id="model-status" class="model-status" role="status">
+      <span class="dot"></span><span id="model-text">準備載入搜尋模型…</span>
+      <div class="bar"><div id="model-bar"></div></div>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs">
+  <div class="tab-list" role="tablist">
+  <button role="tab" data-tab="browse" class="active">📚 料理總覽</button>
+  <button role="tab" data-tab="search">🔍 搜尋</button>
+  <button role="tab" data-tab="fridge">🧊 冰箱食材推薦</button>
+  <button role="tab" data-tab="wheel">🎡 今天吃啥</button>
+  <button role="tab" data-tab="compare">🔬 搜尋對照</button>
+  </div>
+  <button type="button" id="settings-btn" class="settings-btn" title="每日熱量、體重、常做的運動">👤 我的設定<span class="sv">・<b id="daily-val">2000</b> kcal</span></button>
+</nav>
+
+<main>
+  <!-- 料理總覽（首頁） -->
+  <section id="tab-browse" class="panel active">
+    <div class="toolbar">
+      <div class="chips" id="cats"></div>
+      <div class="toolbar-right">
+        <input id="name-filter" type="search" placeholder="找菜名…" aria-label="依菜名篩選">
+        <label>排序
+          <select id="sort">
+            <option value="id">編號</option>
+            <option value="kcal">熱量低→高</option>
+            <option value="time">製作時間短→長</option>
+            <option value="name">名稱</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <p id="browse-info" class="muted"></p>
+    <div id="browse-results" class="grid dense"></div>
+  </section>
+
+  <!-- 搜尋 -->
+  <section id="tab-search" class="panel">
+    <div class="search-layout">
+      <div class="search-side">
+        <form id="search-form" class="search-box">
+          <label for="q">文字描述</label>
+          <textarea id="q" rows="3" placeholder="例：外皮酥脆、裡面有蚵仔和雞蛋的台灣小吃"></textarea>
+          <label>料理照片（可選）</label>
+          <div id="drop" class="drop" tabindex="0">
+            <input type="file" id="file" accept="image/*" hidden>
+            <img id="preview" alt="" hidden>
+            <span id="drop-text">點選或拖曳照片到這裡</span>
+            <button type="button" id="clear-img" class="link" hidden>移除照片</button>
+          </div>
+          <details id="advanced">
+            <summary>進階設定</summary>
+            <label for="alpha">文字與照片一起搜尋時，文字的權重 α = <output id="alpha-out">0.5</output></label>
+            <input type="range" id="alpha" min="0" max="1" step="0.1" value="0.5">
+            <label class="check"><input type="checkbox" id="filters" checked> 套用條件篩選（人數、時間、熱量、素食、排除食材）</label>
+            <label for="topk">顯示幾筆：<output id="topk-out">6</output></label>
+            <input type="range" id="topk" min="3" max="15" step="1" value="6">
+          </details>
+          <button type="submit" class="primary" id="search-btn">搜尋</button>
+        </form>
+        <h3 class="side-title">試試看</h3>
+        <div class="examples" id="examples"></div>
+      </div>
+      <div>
+        <div class="guide-toggle"><button type="button" id="show-guide" class="link" hidden>❓ 使用說明</button></div>
+        <div id="search-info" class="info"></div>
+        <div id="search-guide">
+          <h2>可以怎麼用？</h2>
+          <div class="features">
+            <button type="button" data-act="text"><b>🔍 用文字找</b>描述味道、外觀或食材，例如「外皮酥脆、裡面有蚵仔和雞蛋」。<span class="go">試試看 →</span></button>
+            <button type="button" data-act="photo"><b>📷 用照片找</b>上傳一張料理照片，找出最像的台灣小吃與它的食譜。<span class="go">選擇照片 →</span></button>
+            <button type="button" data-act="hybrid"><b>🔀 文字＋照片</b>上傳喜歡的料理照片，再補一句「熱量不要太高」。<span class="go">選擇照片 →</span></button>
+            <button type="button" data-act="cond"><b>🗣️ 直接說條件</b>「兩個人吃、含海鮮、30 分鐘內」會自動篩選人數、時間、熱量、素食與不吃的食材。<span class="go">試試看 →</span></button>
+            <button type="button" data-act="browse"><b>📚 逛逛全部料理</b>在「料理總覽」依分類瀏覽，依熱量或製作時間排序。<span class="go">前往 →</span></button>
+            <button type="button" data-act="fridge"><b>🧊 清冰箱</b>點選或輸入手邊食材，推薦能做的料理、還缺什麼，以及「再買一樣就能做」的菜。<span class="go">前往 →</span></button>
+            <button type="button" data-act="wheel"><b>🎡 今天吃啥</b>不知道要吃什麼？選好分類和熱量，讓轉盤幫你決定。<span class="go">轉轉看 →</span></button>
+          </div>
+          <p class="muted">每道料理都附有食材份量、做法步驟、每人份熱量與三大營養素（含佔每日需求的百分比），並說明「為什麼找到這道菜」。</p>
+        </div>
+        <div id="search-results" class="grid"></div>
+        <div id="whynot" class="whynot" hidden>
+          <label for="whynot-q">🤔 想找的菜沒出現？</label>
+          <div class="row">
+            <div class="combo">
+              <input id="whynot-q" placeholder="輸入或選擇菜名，例如：鹽酥雞" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list">
+              <button type="button" class="combo-toggle" tabindex="-1" aria-label="顯示所有菜名">▾</button>
+              <ul class="suggest" role="listbox" hidden></ul>
+            </div>
+            <button type="button" class="secondary" id="whynot-btn">為什麼沒有？</button>
+          </div>
+          <div id="whynot-out"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 冰箱 -->
+  <section id="tab-fridge" class="panel">
+    <div class="fridge-layout">
+      <div class="fridge-pick">
+        <h2>冰箱裡有什麼？</h2>
+        <p class="muted">點選或輸入食材，推薦會馬上更新。鹽、醬油等基本調味料視為家中常備。</p>
+        <div class="fridge-input" id="fridge-box">
+          <div id="fridge-tags" class="tags"></div>
+          <input id="fridge-q" placeholder="輸入食材，例如：牡蠣、番茄" autocomplete="off" role="combobox"
+            aria-expanded="false" aria-controls="fridge-suggest" aria-autocomplete="list">
+          <ul id="fridge-suggest" class="suggest" role="listbox" hidden></ul>
+        </div>
+        <div class="fridge-tools"><span id="fridge-count" class="muted"></span><button type="button" class="link" id="fridge-clear" hidden>清空</button></div>
+        <h3 class="side-title">常用食材</h3>
+        <div id="fridge-common" class="pick-chips"></div>
+        <h3 class="side-title">依分類找</h3>
+        <div id="fridge-groups"></div>
+      </div>
+      <div class="fridge-out">
+        <div id="fridge-onemore"></div>
+        <p id="fridge-info" class="muted"></p>
+        <div id="fridge-results" class="grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 今天吃啥（轉盤） -->
+  <section id="tab-wheel" class="panel">
+    <div class="wheel-layout">
+      <div class="wheel-side">
+        <h2>今天吃啥？</h2>
+        <div class="seg wheel-mode" role="group" aria-label="轉盤模式">
+          <button type="button" data-mode="random" class="on">🎲 隨機抽菜</button>
+          <button type="button" data-mode="mine">✏️ 我的轉盤</button>
+        </div>
+        <div id="wheel-rand">
+        <p class="muted">選好條件，讓轉盤幫你決定。</p>
+        <label>分類</label>
+        <div class="chips" id="wheel-cats"></div>
+        <label for="wheel-kcal">每人份熱量</label>
+        <select id="wheel-kcal">
+          <option value="0">不限</option>
+          <option value="300">300 kcal 以下</option>
+          <option value="500">500 kcal 以下</option>
+          <option value="700">700 kcal 以下</option>
+        </select>
+        <label class="check"><input type="checkbox" id="wheel-nospicy"> 不要辣</label>
+        <label for="wheel-n">轉盤上放幾道菜：<output id="wheel-n-out">8</output> 道</label>
+        <input type="range" id="wheel-n" min="2" max="16" step="1" value="8">
+        <p id="wheel-pool" class="muted"></p>
+        <div class="row wheel-btns">
+          <button type="button" class="secondary" id="wheel-shuffle">🔄 換一批菜</button>
+          <button type="button" class="link" id="wheel-save">💾 把這批存成我的轉盤</button>
+        </div>
+        </div>
+        <div id="wheel-mine" hidden>
+          <p class="muted">自己決定轉盤上有什麼。可以挑資料庫裡的菜，也可以打任何選項，例如「麥當勞」「學餐」。</p>
+          <div class="row wheel-add-row">
+            <div class="combo">
+              <input id="wheel-q" placeholder="輸入菜名或任何選項" autocomplete="off" aria-label="加入轉盤選項" role="combobox" aria-expanded="false" aria-autocomplete="list" maxlength="20">
+              <button type="button" class="combo-toggle" tabindex="-1" aria-label="顯示所有菜名">▾</button>
+              <ul class="suggest" role="listbox" hidden></ul>
+            </div>
+            <button type="button" class="secondary" id="wheel-add-btn">加入</button>
+          </div>
+          <p class="h-note">從選單挑的是資料庫的菜（有食譜和熱量）；打了選單裡沒有的字再按 Enter，會加成「自訂」選項。</p>
+          <div id="wheel-mine-tags" class="tags wheel-tags"></div>
+          <p id="wheel-mine-info" class="muted"></p>
+          <button type="button" class="link" id="wheel-mine-clear">清空我的轉盤</button>
+        </div>
+      </div>
+      <div class="wheel-stage">
+        <div class="wheel-wrap">
+          <div class="wheel-pointer" aria-hidden="true"></div>
+          <svg id="wheel" viewBox="-100 -100 200 200" role="img" aria-label="料理轉盤"></svg>
+          <button type="button" id="wheel-spin" class="wheel-hub">轉！</button>
+        </div>
+        <div id="wheel-result" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 搜尋對照 -->
+  <section id="tab-compare" class="panel">
+    <h2 class="cmp-title">純 CLIP vs 完整系統</h2>
+    <p class="muted">同一個查詢，左邊只看 CLIP 的相似度；右邊再加上條件解析、食材權重、分類與標籤加分。被標成 ✗ 的是違反查詢條件的結果。</p>
+    <form id="cmp-form" class="cmp-form" role="search">
+      <input id="cmp-q" type="search" placeholder="例：不要油炸的小吃" aria-label="比較用的查詢">
+      <button type="submit" class="primary" id="cmp-btn">比較</button>
+    </form>
+    <div id="cmp-examples" class="chips"></div>
+    <div id="cmp-info" class="info"></div>
+    <div class="cmp-cols">
+      <div class="cmp-col">
+        <h3>只用 CLIP</h3>
+        <p class="h-note">文字 vs 料理照片、文字 vs 料理描述各佔一半，不解析條件</p>
+        <div id="cmp-pure" class="cmp-list"></div>
+      </div>
+      <div class="cmp-col full">
+        <h3>完整系統</h3>
+        <p class="h-note">再加上條件篩選、主要食材權重、分類／標籤／地區加分</p>
+        <div id="cmp-full" class="cmp-list"></div>
+      </div>
+    </div>
+    <details class="cmp-eval">
+      <summary>32 題人工標註評估題的結果（MRR）</summary>
+      <table>
+        <thead><tr><th>查詢類型</th><th class="num">題數</th><th class="num">只用 CLIP</th><th class="num">完整系統</th></tr></thead>
+        <tbody>
+          <tr><td>否定（不要／不含）</td><td class="num">4</td><td class="num">0.342</td><td class="num">1.000</td></tr>
+          <tr><td>條件（熱量、時間、人數、素食）</td><td class="num">8</td><td class="num">0.618</td><td class="num">1.000</td></tr>
+          <tr><td>語意（食材、做法、地區）</td><td class="num">8</td><td class="num">0.830</td><td class="num">1.000</td></tr>
+          <tr><td>外觀描述</td><td class="num">6</td><td class="num">1.000</td><td class="num">1.000</td></tr>
+          <tr><td>照片</td><td class="num">4</td><td class="num">0.875</td><td class="num">0.875</td></tr>
+          <tr><td>照片＋文字</td><td class="num">2</td><td class="num">0.500</td><td class="num">0.750</td></tr>
+          <tr class="sum"><td>全部</td><td class="num">32</td><td class="num">0.733</td><td class="num">0.969</td></tr>
+        </tbody>
+      </table>
+      <p class="h-note">MRR：第一個正確答案排第 k 名時得 1/k，再取平均；1.000 代表每題的第 1 名都是正確答案。</p>
+    </details>
+  </section>
+</main>
+
+
+<!-- 熱量計算機 -->
+<button type="button" id="tray-btn" class="tray-btn" hidden title="打開熱量計算機">🧮 熱量計算機・<b id="tray-count">0</b> 樣・<b id="tray-kcal">0</b> kcal</button>
+<dialog id="tray-dlg" class="small-dlg">
+  <form method="dialog">
+    <h2>🧮 熱量計算機</h2>
+    <p class="muted">把想吃或吃過的料理加進來，看看總共多少熱量、要運動多久。每一樣以食譜的「每人份」計算；資料庫沒有的食物也能自己輸入熱量加入。清單會記在這個瀏覽器裡。</p>
+    <div class="row tray-add">
+      <div class="combo">
+        <input id="tray-add-q" placeholder="輸入或選擇菜名，例如：雞排" autocomplete="off" aria-label="加入料理" role="combobox" aria-expanded="false" aria-autocomplete="list">
+        <button type="button" class="combo-toggle" tabindex="-1" aria-label="顯示所有菜名">▾</button>
+        <ul class="suggest" role="listbox" hidden></ul>
+      </div>
+      <button type="button" class="secondary" id="tray-add-btn">加入</button>
+    </div>
+    <div id="tray-custom" class="custom-kcal" hidden></div>
+    <div id="tray-list"></div>
+    <div id="tray-sum"></div>
+    <div class="dlg-actions"><button type="button" class="link" id="tray-clear">清空</button><button value="close" class="primary">完成</button></div>
+  </form>
+</dialog>
+
+<!-- 我的設定：每日熱量、體重、常做的運動 -->
+<dialog id="daily-dlg" class="small-dlg">
+  <form method="dialog">
+    <h2>👤 我的設定</h2>
+    <p class="muted">用來計算食譜的「佔每日百分比」與運動換算。設定會記在這個瀏覽器裡。</p>
+
+    <section class="set-sec">
+      <h3 class="set-h">🔥 每日熱量需求</h3>
+    <div id="daily-now" class="daily-now" aria-live="polite"></div>
+    <p class="h-note">預設 2000 大卡，是衛福部營養標示的每日參考值（4 歲以上）。可以直接點選，或用下面的估算算出自己的需求。</p>
+    <div class="chips" id="daily-presets"></div>
+    <details id="daily-calc">
+      <summary><span class="calc-ico">🧮</span>不知道自己需要多少？<b>依身高、體重估算</b><span class="calc-arrow">▾</span></summary>
+      <div class="calc-grid">
+        <label>性別<select id="c-sex"><option value="f">女</option><option value="m">男</option></select></label>
+        <label>年齡<input id="c-age" type="number" min="10" max="100" value="25"></label>
+        <label>身高（cm）<input id="c-h" type="number" min="100" max="230" value="165"></label>
+        <label>體重（kg）<input id="c-w" type="number" min="25" max="250" value="58"></label>
+        <label class="wide">活動量
+          <select id="c-act">
+            <option value="1.2">很少運動（久坐）</option>
+            <option value="1.375" selected>輕度（每週運動 1–3 天）</option>
+            <option value="1.55">中度（每週運動 3–5 天）</option>
+            <option value="1.725">高度（每週運動 6–7 天）</option>
+          </select>
+        </label>
+      </div>
+      <button type="button" class="secondary" id="c-go">估算並套用</button>
+      <p id="c-out" class="muted"></p>
+      <p class="h-note">估算使用 Mifflin-St Jeor 公式乘上活動係數，結果四捨五入到最接近的 50 大卡（例如 2561 → 2550、2580 → 2600），僅供參考；有特殊需求請諮詢營養師。蛋白質、脂肪、碳水的每日參考值（60 g、60 g、300 g）依熱量需求等比例調整。</p>
+    </details>
+    </section>
+    <section class="set-sec">
+      <h3 class="set-h">⚖️ 體重</h3>
+    <div class="set-row"><input id="body-w" type="number" min="25" max="250" step="1" value="60" aria-label="體重（公斤）"><span>公斤</span>
+      <span class="h-note">用來換算運動時間</span></div>
+    </section>
+    <section class="set-sec">
+      <h3 class="set-h">🏃 常做的運動</h3>
+    <p class="h-note">食譜的熱量旁會換算成這項運動的時間。消耗量參考國民健康署運動消耗熱量表（以 60 公斤運動 30 分鐘的數值，依你的體重換算），實際消耗量因強度與個人而異。</p>
+    <div class="chips" id="ex-presets"></div>
+    </section>
+
+    <div class="dlg-actions"><button value="close" class="primary">完成</button></div>
+  </form>
+</dialog>
+
+<!-- 料理詳細頁：左欄固定摘要，右欄標題＋分頁 -->
+<dialog id="detail" aria-labelledby="d-title">
+  <div class="dv-grid">
+    <aside class="dv-left">
+      <img id="d-main" alt="">
+      <div id="d-thumbs" class="thumbs"></div>
+      <div id="d-pill" class="kcal-pill"></div>
+      <div id="d-add-box" class="add-box"></div>
+    </aside>
+    <section class="dv-right">
+      <header class="dv-head">
+        <button type="button" class="close" id="close-detail" aria-label="關閉">×</button>
+        <h2 id="d-title"></h2>
+        <div id="d-badges" class="badges"></div>
+        <p id="d-desc" class="dv-desc"></p>
+        <div class="dv-tabs" role="tablist">
+          <button type="button" role="tab" data-dtab="recipe"><span aria-hidden="true">🥢</span>食材與步驟</button>
+          <button type="button" role="tab" data-dtab="nutri"><span aria-hidden="true">🔥</span>營養與運動</button>
+          <button type="button" role="tab" data-dtab="about"><span aria-hidden="true">📖</span>簡介與來源</button>
+          <button type="button" role="tab" data-dtab="similar"><span aria-hidden="true">🔎</span>外觀相似</button>
+        </div>
+      </header>
+      <div class="dv-body" id="d-body">
+        <div class="dv-panel" data-dpanel="recipe" id="d-recipe" role="tabpanel"></div>
+        <div class="dv-panel" data-dpanel="nutri" id="d-nutri" role="tabpanel"></div>
+        <div class="dv-panel" data-dpanel="about" id="d-about" role="tabpanel"></div>
+        <div class="dv-panel" data-dpanel="similar" id="d-sim-box" role="tabpanel">
+          <p class="muted" id="d-sim-note"></p>
+          <div id="d-sim" class="grid dense"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</dialog>
+
+<footer>
+  Biomedical Information Retrieval 2026 期末專案 · 以 Chinese-CLIP 在瀏覽器中進行多模態檢索 · 營養數值參考衛福部食藥署食品營養成分資料集與 USDA FoodData Central，為估算值，僅供參考
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
