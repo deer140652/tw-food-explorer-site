@@ -1,4 +1,4 @@
-# 台灣小吃探索：多模態食譜與營養檢索系統
+# 台灣小吃探索 – 多模態食譜與營養檢索系統
 
 Biomedical Information Retrieval 2026 課程期末專案。
 
